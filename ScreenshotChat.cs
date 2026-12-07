@@ -95,11 +95,21 @@ class ScreenshotChat : Form {
             return bitmap;
         } catch {bitmap.Dispose();throw;}
     }
-    void RememberChatInput(POINT screenPoint) {
-        var element=AutomationElement.FromPoint(new System.Windows.Point(screenPoint.X,screenPoint.Y));
-        while(element!=null&&!element.Current.IsKeyboardFocusable)element=TreeWalker.ControlViewWalker.GetParent(element);
-        if(element==null||element.Current.ControlType==ControlType.Window)throw new Exception("Click directly in the editable chat message box.");
-        chatInput=element;
+    string inputName,inputId;
+    AutomationElement ResolveChatInput() {
+        var root=AutomationElement.FromHandle(target);
+        var edits=root.FindAll(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.ControlTypeProperty,ControlType.Edit));
+        AutomationElement match=null;
+        foreach(AutomationElement edit in edits) {
+            var info=edit.Current;
+            if(info.IsOffscreen||!info.IsKeyboardFocusable||info.AutomationId!=inputId||info.Name!=inputName)continue;
+            if(info.HasKeyboardFocus)return edit;
+            if(match!=null)throw new Exception("Multiple matching inputs. Select the chat message box again.");
+            match=edit;
+        }
+        if(match==null)throw new Exception("Chat input unavailable. Select the editable message box again.");
+        return match;
     }
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern int GetWindowText(IntPtr h,StringBuilder text,int count);
     [DllImport("user32.dll")] static extern bool RegisterHotKey(IntPtr h,int id,uint mods,uint key);
@@ -157,7 +167,7 @@ class ScreenshotChat : Form {
     System.Windows.Forms.Timer foregroundWatch = new System.Windows.Forms.Timer();
     IntPtr lastForeground;
     Screen[] screens;
-    IntPtr target,source;
+    IntPtr target,source,candidateTarget;
     string phase="";
     DateTime deadline;
     Rectangle bounds;
@@ -268,7 +278,7 @@ class ScreenshotChat : Form {
             if(phase=="select") {
                 IntPtr h=GetForegroundWindow();
                 if(h!=Handle&&h!=IntPtr.Zero&&(GetAsyncKeyState(1)&0x8001)!=0) {
-                    target=h;Next("rememberInput",300);return;
+                    candidateTarget=h;Next("rememberInput",300);return;
 
                 }
             }
@@ -277,10 +287,13 @@ class ScreenshotChat : Form {
             timer.Stop();
             if(phase=="select")throw new Exception("No message box clicked. Try Select chat message box again.");
             if(phase=="rememberInput") {
-                if(GetForegroundWindow()!=target)throw new Exception("Keep the chat message box selected until selection completes.");
-                chatInput=AutomationElement.FocusedElement;
-                if(chatInput==null||chatInput.Current.ProcessId!=AutomationElement.FromHandle(target).Current.ProcessId)throw new Exception("Could not identify the chat input. Click directly in the editable message box.");
-                Log("Chat input selected: "+chatInput.Current.ControlType.ProgrammaticName);
+                if(GetForegroundWindow()!=candidateTarget)throw new Exception("Keep the chat message box selected until selection completes.");
+                var input=AutomationElement.FocusedElement;
+                if(input==null||input.Current.ControlType!=ControlType.Edit||
+                   input.Current.ProcessId!=AutomationElement.FromHandle(candidateTarget).Current.ProcessId)
+                    throw new Exception("Click inside the editable chat message box and select it again.");
+                inputName=input.Current.Name;inputId=input.Current.AutomationId;target=candidateTarget;
+                Log("Chat input selected: "+input.Current.ControlType.ProgrammaticName);
                 var title=new StringBuilder(512);GetWindowText(target,title,512);targetLabel.Text=title.ToString();
                 Status("Message box selected. Use Ctrl+Shift+S from your activity.");Finish();WindowState=FormWindowState.Normal;return;
             }
@@ -300,17 +313,17 @@ class ScreenshotChat : Form {
             }
             if(GetForegroundWindow()!=target)throw new Exception("Chat could not be focused. Screenshot is in clipboard; paste manually.");
             if(phase=="focus") {
-                if(chatInput==null)throw new Exception("Select the chat message box again.");
-                Log("Focusing chat input: "+chatInput.Current.ControlType.ProgrammaticName);chatInput.SetFocus();
+                chatInput=ResolveChatInput();
+                Log("Focusing chat input: "+chatInput.Current.ControlType.ProgrammaticName);if(!ResolveChatInput().Current.HasKeyboardFocus)chatInput.SetFocus();
                 Next("paste",200);return;
             }
             if(phase=="paste") {
-                if(!chatInput.Current.HasKeyboardFocus)throw new Exception("Chat input could not be focused without a mouse click. Select the editable message box again.");
+                if(!ResolveChatInput().Current.HasKeyboardFocus)throw new Exception("Chat input could not be focused without a mouse click. Select the editable message box again.");
                 SendKeys.SendWait("^v");Log("Paste sent to chat composer (no pointer movement)");Next("send",2500);return;
             }
-            if(phase=="send") {SendKeys.SendWait("{ENTER}");Log("Enter sent to chat");Next("restore",300);return;}
+            if(phase=="send") {if(!ResolveChatInput().Current.HasKeyboardFocus)throw new Exception("Chat input lost focus before sending.");SendKeys.SendWait("{ENTER}");Log("Enter sent to chat");Next("restore",300);return;}
             if(phase=="restore") {RestoreActivity();Status("Capture pasted and Enter pressed. Activity focus restored.");Finish();}
-        } catch(Exception ex) {schedule.Stop();AutomaticControls(false);Status(ex.Message+" Automatic capture stopped.");Finish();WindowState=FormWindowState.Normal;}
+        } catch(Exception ex) {schedule.Stop();AutomaticControls(false);Status("Failed during "+phase+": "+(String.IsNullOrWhiteSpace(ex.Message)?ex.GetType().Name:ex.Message));Finish();WindowState=FormWindowState.Normal;}
     }
     [STAThread] static void Main() {
         bool created;
