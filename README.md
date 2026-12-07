@@ -39,3 +39,10 @@ Capture, paste, sending and restoration no longer call mouse movement or click A
 Keyboard focus still briefly moves to the chat and back. A stationary pointer does not make the tool invisible to monitoring software.
 
 Live validation: a 933x826 File Explorer window image was captured and automatically received in the configured Codex chat using the new accessibility focus path. Its successful submission was verified from the attachment; capture/send no longer invokes pointer movement. Browser-specific window rendering remains dependent on the source browser. Automatic mode was left stopped.
+## Send a laptop screenshot to a chat inside Remote Desktop
+
+Use one running copy on each PC. On the computer inside Remote Desktop, choose **RDP receiver (chat on this PC)** under **Delivery**. Click **Select chat message box**, then click the editable chat input. On the laptop, choose **RDP sender (capture on this PC)** and select the local window or monitor. Press **Ctrl+Shift+S** while working on the laptop. The receiver focuses the selected chat, pastes the screenshot, checks focus again, and presses Enter. Existing text in the composer is sent with the image.
+
+Enable **Clipboard** in the Remote Desktop Connection client's **Local Resources** settings before connecting. This feature uses RDP clipboard redirection for images and an application-specific clipboard format. The receiver processes new screenshots tagged by the sender while it is armed. Ordinary copied images are ignored. With rapid captures the clipboard holds only the latest image. The sender reports when it has copied the screenshot. See the receiver's status for paste or focus errors. Switch the receiver to **Local chat** or close it to stop listening.
+
+The executable also accepts `--rdp-send` and `--rdp-receive` when launched. If a copy is already running, change **Delivery** in that window.

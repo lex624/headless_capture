@@ -161,6 +161,47 @@ class ScreenshotChat : Form {
     int StartKey { get { return 0x70+Math.Max(0,startKey.SelectedIndex); } }
     int StopKey { get { return 0x70+Math.Max(0,stopKey.SelectedIndex); } }
     Button choose = new Button(),capture = new Button();
+    const string RdpFormat = "ScreenshotToChat.CaptureId.v1";
+    readonly ComboBox delivery = new ComboBox();
+    bool RdpSender { get { return delivery.SelectedIndex == 1; } }
+    bool RdpReceiver { get { return delivery.SelectedIndex == 2; } }
+    [DllImport("user32.dll")] static extern uint GetClipboardSequenceNumber();
+    uint clipboardSequence;
+    Guid incomingId;
+    readonly HashSet<Guid> received = new HashSet<Guid>();
+
+    static Guid ReadCaptureId() {
+        var stream = Clipboard.GetData(RdpFormat) as MemoryStream;
+        if (stream == null || stream.Length != 16) return Guid.Empty;
+        return new Guid(stream.ToArray());
+    }
+
+    void PollReceiver() {
+        if (!RdpReceiver || busy || !IsWindow(target)) return;
+        uint sequence = GetClipboardSequenceNumber();
+        if (sequence == clipboardSequence) return;
+        try {
+            Guid id = ReadCaptureId();
+            if (id != Guid.Empty && Clipboard.ContainsImage() && !received.Contains(id)) {
+                received.Add(id);
+                incomingId = id;
+                busy = true;
+                source = GetForegroundWindow();
+                delivery.Enabled = choose.Enabled = false;
+                Log("Received RDP screenshot.");
+                FocusChat();
+                Next("focus", 300);
+            }
+            clipboardSequence = sequence;
+        } catch (ExternalException) {
+            // The clipboard can be locked briefly while RDP transfers ownership.
+        } catch (Exception ex) {
+            clipboardSequence = sequence;
+            Finish();
+            Status("RDP receive failed: " + ex.Message);
+        }
+    }
+
     CheckBox send = new CheckBox();
     Label targetLabel = new Label(), status = new Label();
     System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
@@ -176,8 +217,8 @@ class ScreenshotChat : Form {
     void Log(string text) { Directory.CreateDirectory(folder); File.AppendAllText(Path.Combine(folder,"activity.log"),DateTime.Now.ToString("s")+" "+text+Environment.NewLine); }
     void Status(string text) { status.Text=text; Log(text); }
     Label Label(string text,int x,int y,int w,int h) { var l=new Label {Text=text}; l.SetBounds(x,y,w,h); Controls.Add(l); return l; }
-    ScreenshotChat() {
-        Text="Screenshot to Chat"; ClientSize=new Size(560,620); Font=new Font("Segoe UI",10);
+    ScreenshotChat(string mode) {
+        Text="Screenshot to Chat"; ClientSize=new Size(560,660); Font=new Font("Segoe UI",10);
         FormBorderStyle=FormBorderStyle.FixedDialog; MaximizeBox=false; StartPosition=FormStartPosition.CenterScreen;
         Label("Capture a monitor or window. The pointer stays stationary.",20,18,520,28);
         Label("Capture source",20,60,150,25); monitor.DropDownStyle=ComboBoxStyle.DropDownList; monitor.SetBounds(180,57,285,30); monitor.DropDownWidth=650;Controls.Add(monitor);
@@ -200,10 +241,26 @@ class ScreenshotChat : Form {
         stop.Text="Stop automatic";stop.SetBounds(285,450,250,36);Controls.Add(stop);stop.Click+=(s,e)=>StopAutomatic("Stopped by button");
         automaticStatus.SetBounds(20,497,520,25);automaticStatus.Text="Automatic: stopped";Controls.Add(automaticStatus);
         status.SetBounds(20,536,520,70); Controls.Add(status);
-        choose.Click+=(s,e)=> { if(busy)return; busy=true; choose.Enabled=capture.Enabled=false; phase="select"; deadline=DateTime.Now.AddSeconds(30); Status("Click inside this chat's message box within 30 seconds."); WindowState=FormWindowState.Minimized; timer.Start(); };
+        Label("Delivery",20,610,140,30);
+        delivery.DropDownStyle=ComboBoxStyle.DropDownList;
+        delivery.SetBounds(180,606,360,32);
+        delivery.Items.AddRange(new object[] {"Local chat", "RDP sender (capture on this PC)", "RDP receiver (chat on this PC)"});
+        Controls.Add(delivery);
+        delivery.SelectedIndexChanged+=(s,e)=> {
+            clipboardSequence=GetClipboardSequenceNumber();
+            send.Enabled=!RdpSender&&!RdpReceiver;
+            if(!send.Enabled)send.Checked=true;
+            AutomaticControls(false);
+            capture.Enabled=!RdpReceiver;
+            if(RdpReceiver)Status("Select the remote chat message box to receive screenshots.");
+            if(RdpSender)Status("Ready to send captures through the RDP clipboard.");
+        };
+        delivery.SelectedIndex=mode=="--rdp-send"?1:mode=="--rdp-receive"?2:0;
+        choose.Click+=(s,e)=> { if(busy)return; busy=true; delivery.Enabled=choose.Enabled=capture.Enabled=false; phase="select"; deadline=DateTime.Now.AddSeconds(30); Status("Click inside this chat's message box within 30 seconds."); WindowState=FormWindowState.Minimized; timer.Start(); };
         capture.Click+=(s,e)=>BeginCapture();
         automaticTimer.Interval=100;automaticTimer.Tick+=(s,e)=> {
             bool wasActive=schedule.Active;
+            PollReceiver();
             if(schedule.Poll(DateTime.UtcNow,busy))BeginCapture();
             if(wasActive&&!schedule.Active)StopAutomatic("Session timeout reached");
         };automaticTimer.Start();
@@ -212,7 +269,7 @@ class ScreenshotChat : Form {
         tray.Icon=SystemIcons.Application;tray.Text="Screenshot to Chat - stopped";tray.ContextMenuStrip=menu;tray.Visible=true;
         tray.DoubleClick+=(s,e)=> {Show();WindowState=FormWindowState.Normal;Activate();};
         timer.Interval=25; timer.Tick+=(s,e)=>Tick();
-        Shown+=(s,e)=>Status(hotkey?"Ready. Select the chat message box once, then use Ctrl+Shift+S.":"Ctrl+Shift+S is unavailable. Close conflicting apps or use the button.");
+        Shown+=(s,e)=> { if(RdpSender || RdpReceiver)return; Status(hotkey?"Ready. Select the chat message box once, then use Ctrl+Shift+S.":"Ctrl+Shift+S is unavailable. Close conflicting apps or use the button."); };
         foregroundWatch.Interval=100;
         foregroundWatch.Tick+=(s,e)=> {
             IntPtr foreground=GetForegroundWindow();
@@ -235,16 +292,17 @@ class ScreenshotChat : Form {
     void Shortcut(int key) {if(key==StopKey)StopAutomatic("Stopped by shortcut");else if(key==StartKey)StartAutomatic();else if(key==0x53)BeginCapture();}
     void AutomaticControls(bool active) {
         interval.Enabled=duration.Enabled=startKey.Enabled=stopKey.Enabled=!active;
-        start.Enabled=!active;choose.Enabled=!active&&!busy;
+        delivery.Enabled=!active&&!busy;
+        start.Enabled=!active&&!RdpReceiver;choose.Enabled=!active&&!busy&&!RdpSender;
         automaticStatus.Text=active?"Automatic: running every "+interval.Value+" seconds":"Automatic: stopped";
         tray.Text=active?"Screenshot to Chat - RUNNING":"Screenshot to Chat - stopped";
-        monitor.Enabled=refreshSources.Enabled=!active&&!busy;
+        monitor.Enabled=refreshSources.Enabled=!active&&!busy&&!RdpReceiver;
     }
     void StartAutomatic() {
-        if(schedule.Active)return;
+        if(schedule.Active||RdpReceiver)return;
         if(busy) {Status("Wait for the current capture to finish before starting automatic mode.");return;}
         if(StartKey==StopKey) {Status("Choose different start and stop keys.");return;}
-        if(send.Checked&&!IsWindow(target)) {Status("Select the chat message box before starting automatic capture.");return;}
+        if(!RdpSender&&send.Checked&&!IsWindow(target)) {Status("Select the chat message box before starting automatic capture.");return;}
         schedule.Start(DateTime.UtcNow,(int)interval.Value,(int)duration.Value*60);AutomaticControls(true);
         Status("Automatic capture started. Stop with Ctrl+Shift+"+stopKey.Text+" or the tray menu.");WindowState=FormWindowState.Minimized;
     }
@@ -258,14 +316,17 @@ class ScreenshotChat : Form {
     protected override void OnHandleDestroyed(EventArgs e) { UnregisterHotKey(Handle,1);UnregisterHotKey(Handle,2);UnregisterHotKey(Handle,3); if(hook!=IntPtr.Zero)UnhookWindowsHookEx(hook); base.OnHandleDestroyed(e); }
     protected override void WndProc(ref Message m) { if(m.Msg==0x312) {int id=m.WParam.ToInt32();if(id==1)BeginCapture();else if(id==2)StartAutomatic();else if(id==3)StopAutomatic("Stopped by shortcut");} base.WndProc(ref m); }
     bool Held(int key) { return (GetAsyncKeyState(key)&0x8000)!=0; }
-    void Finish() {timer.Stop();phase="";busy=false;choose.Enabled=!schedule.Active;capture.Enabled=true;monitor.Enabled=refreshSources.Enabled=!schedule.Active;}
+    void Finish() {
+        timer.Stop();phase="";busy=false;incomingId=Guid.Empty;
+        AutomaticControls(schedule.Active);capture.Enabled=!RdpReceiver;
+    }
     void Next(string name,int milliseconds) {phase=name;deadline=DateTime.Now.AddMilliseconds(milliseconds);timer.Start();}
     void BeginCapture() {
-        if(busy)return;
-        if(send.Checked&&!IsWindow(target)) {if(schedule.Active)StopAutomatic("Chat closed; automatic capture stopped");else Status("Select the chat message box first.");return;}
+        if(busy||RdpReceiver)return;
+        if(!RdpSender&&send.Checked&&!IsWindow(target)) {if(schedule.Active)StopAutomatic("Chat closed; automatic capture stopped");else Status("Select the chat message box first.");return;}
         if(monitor.SelectedItem==null) {Status("Choose a capture source first.");return;}
         source=GetForegroundWindow();selectedSource=(CaptureSource)monitor.SelectedItem;
-        busy=true;choose.Enabled=capture.Enabled=false;
+        busy=true;delivery.Enabled=choose.Enabled=capture.Enabled=false;
         monitor.Enabled=refreshSources.Enabled=false;
         Log("Capture requested: "+selectedSource.Name);
         WindowState=FormWindowState.Minimized; Next("capture",350+(int)delay.Value*1000);
@@ -292,20 +353,25 @@ class ScreenshotChat : Form {
                 if(input==null||input.Current.ControlType!=ControlType.Edit||
                    input.Current.ProcessId!=AutomationElement.FromHandle(candidateTarget).Current.ProcessId)
                     throw new Exception("Click inside the editable chat message box and select it again.");
+                clipboardSequence=GetClipboardSequenceNumber();
                 inputName=input.Current.Name;inputId=input.Current.AutomationId;target=candidateTarget;
                 Log("Chat input selected: "+input.Current.ControlType.ProgrammaticName);
                 var title=new StringBuilder(512);GetWindowText(target,title,512);targetLabel.Text=title.ToString();
-                Status("Message box selected. Use Ctrl+Shift+S from your activity.");Finish();WindowState=FormWindowState.Normal;return;
+                Status(RdpReceiver?"Message box selected. Listening for screenshots from the RDP sender.":"Message box selected. Use Ctrl+Shift+S from your activity.");Finish();WindowState=FormWindowState.Normal;return;
             }
             if(phase=="capture") {
                 using(var bitmap=CaptureBitmap()) {
                     using(var png=new MemoryStream()) {
                         bitmap.Save(png,ImageFormat.Png); png.Position=0;
                         var data=new DataObject();data.SetData("PNG",false,png);data.SetImage(bitmap);
-                        Clipboard.SetDataObject(data,true,5,100);
+                        using(var marker=new MemoryStream(Guid.NewGuid().ToByteArray())) {
+                            if(RdpSender)data.SetData(RdpFormat,false,marker);
+                            Clipboard.SetDataObject(data,true,5,100);
+                        }
                     }
                 }
                 Log("Clipboard image ready: "+bounds.Width+"x"+bounds.Height);
+                if(RdpSender) {Status("Screenshot copied for the RDP receiver.");Finish();return;}
                 if(!send.Checked) {Status("Screenshot copied. Paste with Ctrl+V.");Finish();if(!schedule.Active)WindowState=FormWindowState.Normal;return;}
                 if(!IsWindow(target))throw new Exception("Chat closed. Screenshot is in clipboard.");
                 if(IsIconic(target))ShowWindow(target,9);
@@ -318,6 +384,8 @@ class ScreenshotChat : Form {
                 Next("paste",200);return;
             }
             if(phase=="paste") {
+                if(RdpReceiver && (ReadCaptureId()!=incomingId || !Clipboard.ContainsImage()))
+                    throw new Exception("Clipboard changed before the RDP screenshot could be pasted.");
                 if(!ResolveChatInput().Current.HasKeyboardFocus)throw new Exception("Chat input could not be focused without a mouse click. Select the editable message box again.");
                 SendKeys.SendWait("^v");Log("Paste sent to chat composer (no pointer movement)");Next("send",2500);return;
             }
@@ -325,12 +393,12 @@ class ScreenshotChat : Form {
             if(phase=="restore") {RestoreActivity();Status("Capture pasted and Enter pressed. Activity focus restored.");Finish();}
         } catch(Exception ex) {schedule.Stop();AutomaticControls(false);Status("Failed during "+phase+": "+(String.IsNullOrWhiteSpace(ex.Message)?ex.GetType().Name:ex.Message));Finish();WindowState=FormWindowState.Normal;}
     }
-    [STAThread] static void Main() {
+    [STAThread] static void Main(string[] args) {
         bool created;
         using(var mutex=new Mutex(true,"Local\\ScreenshotToChat.SingleInstance",out created)) {
             if(!created)return;
             SetProcessDPIAware();Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
-            Application.Run(new ScreenshotChat());
+            Application.Run(new ScreenshotChat(args.Length==1?args[0]:""));
         }
     }
 }
