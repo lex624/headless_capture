@@ -13,6 +13,18 @@ Double-click the desktop **Screenshot to Chat** shortcut, or `Launch.cmd`. The l
 
 Only one copy of the executable runs. Select the message box again after moving it, switching chats, or restarting the utility. Keep the destination chat open. Existing composer text is sent along with the image. Uncheck automatic paste/send for clipboard-only capture. An optional capture delay is available.
 
+## SSH setup
+
+Use SSH when you want to capture on one Windows computer and submit the image to a chat on another. The receiver needs an active, unlocked Windows desktop with the chat open. The screenshot travels over SSH. The receiver uses its own clipboard to paste the image.
+
+1. Build the updated app on both machines. The capture PC needs Windows OpenSSH Client. The chat PC needs a reachable Windows OpenSSH Server. Use an SSH account that matches the Windows user running the receiver.
+2. From the capture PC, confirm that `ssh -o BatchMode=yes -o StrictHostKeyChecking=yes user@chat-pc hostname` succeeds. Verify the server's host key and configure key authentication before using the app. An SSH config alias can supply the username, port and identity.
+3. On the chat PC, choose **SSH receiver (chat on this PC)** under **Delivery**, click **Select chat message box**, and click the editable message box. Wait for **Listening for SSH screenshots**.
+4. On the capture PC, select **SSH sender (capture on this PC)**, enter the host alias or `user@hostname` in **SSH destination**, and choose the desired **Capture source**. Press **Ctrl+Shift+S** while the local source is active.
+5. The sender shows **Screenshot accepted by the SSH receiver** once the receiver has accepted the image. The receiver then verifies focus, pastes, and presses Enter. Check the conversation to confirm submission. Existing text in the selected composer will be sent with the image.
+
+Both apps can stay minimized. For a desktop shortcut, launch the executable with `--ssh-receive` on the chat PC or `--ssh-send user@chat-pc` on the capture PC. Select the chat input again after restarting the receiver. If the receiver is busy or offline, the sender reports a failure. Transfers have a 30-second timeout and a 32 MiB PNG limit. The app streams each image in memory and does not queue failed transfers.
+
 ## Remote Desktop setup
 
 Run **Screenshot to Chat on both Windows computers**. The laptop captures the image. The copy inside the RDP session pastes it into the selected chat and presses Enter. Both apps can stay minimized once configured.
