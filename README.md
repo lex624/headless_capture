@@ -2,6 +2,10 @@
 
 To capture on a laptop and send into a remote chat, follow the [illustrated Remote Desktop setup](#remote-desktop-setup). For a chat on the same PC, use the local setup below.
 
+## Compact window
+
+Click **Collapse** to fold the controls into a small, draggable title bar. Double-click the title bar to expand it again, or choose **Show controls** from the tray menu. Capture shortcuts and the selected delivery mode stay active while collapsed.
+
 ## Local setup
 
 Double-click the desktop **Screenshot to Chat** shortcut, or `Launch.cmd`. The launcher builds the standalone Windows executable on first run using the .NET Framework compiler included with Windows. No administrator access is needed. Source is in `ScreenshotChat.cs`; rebuild with `Build.ps1` after closing the utility.

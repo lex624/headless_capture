@@ -280,6 +280,37 @@ class ScreenshotChat : Form {
     System.Windows.Forms.Timer timer = new System.Windows.Forms.Timer();
     System.Windows.Forms.Timer foregroundWatch = new System.Windows.Forms.Timer();
     IntPtr lastForeground;
+    readonly Panel settingsPanel = new Panel { Dock = DockStyle.Fill };
+    bool collapsed;
+    bool restoreBarAfterCapture;
+    Size expandedSize;
+
+    void SetCollapsed(bool compact) {
+        if (collapsed == compact) return;
+        collapsed = compact;
+        if (compact) {
+            expandedSize = Size;
+            settingsPanel.Hide();
+            using (var graphics = CreateGraphics()) {
+                float scale = graphics.DpiX / 96f;
+                Size = new Size((int)Math.Round(254 * scale), (int)Math.Round(41 * scale));
+            }
+        } else {
+            var area = Screen.FromControl(this).WorkingArea;
+            int x = Math.Max(area.Left, Math.Min(Left, area.Right - expandedSize.Width));
+            int y = Math.Max(area.Top, Math.Min(Top, area.Bottom - expandedSize.Height));
+            Bounds = new Rectangle(new Point(x, y), expandedSize);
+            settingsPanel.Show();
+        }
+    }
+
+    void ShowControls() {
+        Show();
+        WindowState = FormWindowState.Normal;
+        SetCollapsed(false);
+        Activate();
+    }
+
     Screen[] screens;
     IntPtr target,source,candidateTarget;
     string phase="";
@@ -289,40 +320,45 @@ class ScreenshotChat : Form {
     string folder=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"ScreenshotToChat");
     void Log(string text) { Directory.CreateDirectory(folder); File.AppendAllText(Path.Combine(folder,"activity.log"),DateTime.Now.ToString("s")+" "+text+Environment.NewLine); }
     void Status(string text) { status.Text=text; Log(text); }
-    Label Label(string text,int x,int y,int w,int h) { var l=new Label {Text=text}; l.SetBounds(x,y,w,h); Controls.Add(l); return l; }
+    Label Label(string text,int x,int y,int w,int h) { var l=new Label {Text=text}; l.SetBounds(x,y,w,h); settingsPanel.Controls.Add(l); return l; }
     ScreenshotChat(string mode,string host) {
         Text="Screenshot to Chat"; ClientSize=new Size(560,704); Font=new Font("Segoe UI",10);
         FormBorderStyle=FormBorderStyle.FixedDialog; MaximizeBox=false; StartPosition=FormStartPosition.CenterScreen;
-        Label("Capture a monitor or window. The pointer stays stationary.",20,18,520,28);
-        Label("Capture source",20,60,150,25); monitor.DropDownStyle=ComboBoxStyle.DropDownList; monitor.SetBounds(180,57,285,30); monitor.DropDownWidth=650;Controls.Add(monitor);
-        refreshSources.Text="Refresh";refreshSources.SetBounds(470,56,70,30);Controls.Add(refreshSources);refreshSources.Click+=(s,e)=>RefreshSources();
+        Controls.Add(settingsPanel);
+        Label("Capture a monitor or window. The pointer stays stationary.",20,18,410,28);
+        var collapse = new Button { Text = "&Collapse", AccessibleDescription = "Double-click the title bar to expand the controls again." };
+        collapse.SetBounds(442,12,98,32);
+        settingsPanel.Controls.Add(collapse);
+        collapse.Click += (s,e) => SetCollapsed(true);
+        Label("Capture source",20,60,150,25); monitor.DropDownStyle=ComboBoxStyle.DropDownList; monitor.SetBounds(180,57,285,30); monitor.DropDownWidth=650;settingsPanel.Controls.Add(monitor);
+        refreshSources.Text="Refresh";refreshSources.SetBounds(470,56,70,30);settingsPanel.Controls.Add(refreshSources);refreshSources.Click+=(s,e)=>RefreshSources();
         RefreshSources();
-        Label("Capture delay (seconds)",20,101,160,25); delay.SetBounds(180,98,70,28); delay.Maximum=60; Controls.Add(delay);
-        send.Text="Paste and press Enter automatically"; send.Checked=true; send.SetBounds(20,139,520,28); Controls.Add(send);
-        choose.Text="Select chat message box"; choose.SetBounds(20,181,210,36); Controls.Add(choose);
-        targetLabel.Text="No chat selected"; targetLabel.SetBounds(242,183,298,40); Controls.Add(targetLabel);
-        capture.Text="Capture and send (Ctrl + Shift + S)"; capture.SetBounds(20,236,520,44); Controls.Add(capture);
+        Label("Capture delay (seconds)",20,101,160,25); delay.SetBounds(180,98,70,28); delay.Maximum=60; settingsPanel.Controls.Add(delay);
+        send.Text="Paste and press Enter automatically"; send.Checked=true; send.SetBounds(20,139,520,28); settingsPanel.Controls.Add(send);
+        choose.Text="Select chat message box"; choose.SetBounds(20,181,210,36); settingsPanel.Controls.Add(choose);
+        targetLabel.Text="No chat selected"; targetLabel.SetBounds(242,183,298,40); settingsPanel.Controls.Add(targetLabel);
+        capture.Text="Capture and send (Ctrl + Shift + S)"; capture.SetBounds(20,236,520,44); settingsPanel.Controls.Add(capture);
         Label("Automatic capture",20,300,520,25);
-        Label("Interval (seconds)",20,336,160,25);interval.SetBounds(180,333,80,28);interval.Minimum=5;interval.Maximum=3600;interval.Value=10;Controls.Add(interval);
-        Label("Stop after (minutes)",285,336,160,25);duration.SetBounds(450,333,80,28);duration.Maximum=1440;Controls.Add(duration);
+        Label("Interval (seconds)",20,336,160,25);interval.SetBounds(180,333,80,28);interval.Minimum=5;interval.Maximum=3600;interval.Value=10;settingsPanel.Controls.Add(interval);
+        Label("Stop after (minutes)",285,336,160,25);duration.SetBounds(450,333,80,28);duration.Maximum=1440;settingsPanel.Controls.Add(duration);
         Label("0 minutes = run until stopped. No overlapping captures.",20,371,520,25);
-        Label("Start: Ctrl + Shift +",20,408,150,25);startKey.SetBounds(180,405,80,28);startKey.DropDownStyle=ComboBoxStyle.DropDownList;Controls.Add(startKey);
-        Label("Stop: Ctrl + Shift +",285,408,160,25);stopKey.SetBounds(450,405,80,28);stopKey.DropDownStyle=ComboBoxStyle.DropDownList;Controls.Add(stopKey);
+        Label("Start: Ctrl + Shift +",20,408,150,25);startKey.SetBounds(180,405,80,28);startKey.DropDownStyle=ComboBoxStyle.DropDownList;settingsPanel.Controls.Add(startKey);
+        Label("Stop: Ctrl + Shift +",285,408,160,25);stopKey.SetBounds(450,405,80,28);stopKey.DropDownStyle=ComboBoxStyle.DropDownList;settingsPanel.Controls.Add(stopKey);
         for(int i=1;i<=12;i++) {startKey.Items.Add("F"+i);stopKey.Items.Add("F"+i);}startKey.SelectedIndex=5;stopKey.SelectedIndex=6;
         startKey.SelectedIndexChanged+=(s,e)=>RegisterAutomaticKeys();stopKey.SelectedIndexChanged+=(s,e)=>RegisterAutomaticKeys();
-        start.Text="Start automatic";start.SetBounds(20,450,250,36);Controls.Add(start);start.Click+=(s,e)=>StartAutomatic();
-        stop.Text="Stop automatic";stop.SetBounds(285,450,250,36);Controls.Add(stop);stop.Click+=(s,e)=>StopAutomatic("Stopped by button");
-        automaticStatus.SetBounds(20,497,520,25);automaticStatus.Text="Automatic: stopped";Controls.Add(automaticStatus);
-        status.SetBounds(20,536,520,70); Controls.Add(status);
+        start.Text="Start automatic";start.SetBounds(20,450,250,36);settingsPanel.Controls.Add(start);start.Click+=(s,e)=>StartAutomatic();
+        stop.Text="Stop automatic";stop.SetBounds(285,450,250,36);settingsPanel.Controls.Add(stop);stop.Click+=(s,e)=>StopAutomatic("Stopped by button");
+        automaticStatus.SetBounds(20,497,520,25);automaticStatus.Text="Automatic: stopped";settingsPanel.Controls.Add(automaticStatus);
+        status.SetBounds(20,536,520,70); settingsPanel.Controls.Add(status);
         Label("Delivery",20,610,140,30);
         delivery.DropDownStyle=ComboBoxStyle.DropDownList;
         delivery.SetBounds(180,606,360,32);
         delivery.Items.AddRange(new object[] {"Local chat", "RDP sender (capture on this PC)", "RDP receiver (chat on this PC)", "SSH sender (capture on this PC)", "SSH receiver (chat on this PC)"});
-        Controls.Add(delivery);
+        settingsPanel.Controls.Add(delivery);
         sshHostLabel=Label("SSH destination",20,652,150,28);
         sshHost.SetBounds(180,648,360,30);
         sshHost.AccessibleName="SSH destination";
-        sshHost.Text=host;Controls.Add(sshHost);
+        sshHost.Text=host;settingsPanel.Controls.Add(sshHost);
         delivery.SelectedIndexChanged+=(s,e)=> {
             clipboardSequence=GetClipboardSequenceNumber();
             CloseSshReceiver();
@@ -345,10 +381,10 @@ class ScreenshotChat : Form {
             if(schedule.Poll(DateTime.UtcNow,busy))BeginCapture();
             if(wasActive&&!schedule.Active)StopAutomatic("Session timeout reached");
         };automaticTimer.Start();
-        var menu=new ContextMenuStrip();menu.Items.Add("Show controls",null,(s,e)=> {Show();WindowState=FormWindowState.Normal;Activate();});
+        var menu=new ContextMenuStrip();menu.Items.Add("Show controls",null,(s,e)=> ShowControls());
         menu.Items.Add("Start automatic",null,(s,e)=>StartAutomatic());menu.Items.Add("Stop automatic",null,(s,e)=>StopAutomatic("Stopped from tray"));menu.Items.Add("Exit",null,(s,e)=>Close());
         tray.Icon=SystemIcons.Application;tray.Text="Screenshot to Chat - stopped";tray.ContextMenuStrip=menu;tray.Visible=true;
-        tray.DoubleClick+=(s,e)=> {Show();WindowState=FormWindowState.Normal;Activate();};
+        tray.DoubleClick+=(s,e)=> ShowControls();
         timer.Interval=25; timer.Tick+=(s,e)=>Tick();
         Shown+=(s,e)=> { if(IsSender || IsReceiver)return; Status(hotkey?"Ready. Select the chat message box once, then use Ctrl+Shift+S.":"Ctrl+Shift+S is unavailable. Close conflicting apps or use the button."); };
         foregroundWatch.Interval=100;
@@ -385,7 +421,7 @@ class ScreenshotChat : Form {
         if(StartKey==StopKey) {Status("Choose different start and stop keys.");return;}
         if(!IsSender&&send.Checked&&!IsWindow(target)) {Status("Select the chat message box before starting automatic capture.");return;}
         schedule.Start(DateTime.UtcNow,(int)interval.Value,(int)duration.Value*60);AutomaticControls(true);
-        Status("Automatic capture started. Stop with Ctrl+Shift+"+stopKey.Text+" or the tray menu.");WindowState=FormWindowState.Minimized;
+        Status("Automatic capture started. Stop with Ctrl+Shift+"+stopKey.Text+" or the tray menu.");if(!collapsed)WindowState=FormWindowState.Minimized;
     }
     void StopAutomatic(string reason) {
         schedule.Stop();
@@ -396,10 +432,19 @@ class ScreenshotChat : Form {
     }
     protected override void OnHandleCreated(EventArgs e) { base.OnHandleCreated(e); hotkey=RegisterHotKey(Handle,1,0x4006,0x53);RegisterAutomaticKeys(); keyboardProc=Keyboard; hook=SetWindowsHookEx(13,keyboardProc,GetModuleHandle(null),0); hotkey=hotkey||hook!=IntPtr.Zero; }
     protected override void OnHandleDestroyed(EventArgs e) { UnregisterHotKey(Handle,1);UnregisterHotKey(Handle,2);UnregisterHotKey(Handle,3); if(hook!=IntPtr.Zero)UnhookWindowsHookEx(hook); base.OnHandleDestroyed(e); }
-    protected override void WndProc(ref Message m) { if(m.Msg==0x312) {int id=m.WParam.ToInt32();if(id==1)BeginCapture();else if(id==2)StartAutomatic();else if(id==3)StopAutomatic("Stopped by shortcut");} base.WndProc(ref m); }
+    protected override void WndProc(ref Message m) {
+        const int WM_NCLBUTTONDBLCLK = 0x00A3, HTCAPTION = 2;
+        if(m.Msg == WM_NCLBUTTONDBLCLK && m.WParam == (IntPtr)HTCAPTION) {
+            SetCollapsed(!collapsed);
+            return;
+        }
+        if(m.Msg==0x312) {int id=m.WParam.ToInt32();if(id==1)BeginCapture();else if(id==2)StartAutomatic();else if(id==3)StopAutomatic("Stopped by shortcut");} base.WndProc(ref m); }
     bool Held(int key) { return (GetAsyncKeyState(key)&0x8000)!=0; }
     void Finish() {
         timer.Stop();phase="";busy=false;incomingId=Guid.Empty;
+        if(restoreBarAfterCapture && collapsed && WindowState==FormWindowState.Minimized)
+            ShowWindow(Handle, 4); // SW_SHOWNOACTIVATE keeps focus in the source app.
+        restoreBarAfterCapture=false;
         AutomaticControls(schedule.Active);capture.Enabled=!IsReceiver;
     }
     void Next(string name,int milliseconds) {phase=name;deadline=DateTime.Now.AddMilliseconds(milliseconds);timer.Start();}
@@ -410,6 +455,7 @@ class ScreenshotChat : Form {
         source=GetForegroundWindow();selectedSource=(CaptureSource)monitor.SelectedItem;
         busy=true;delivery.Enabled=choose.Enabled=capture.Enabled=false;
         monitor.Enabled=refreshSources.Enabled=false;
+        restoreBarAfterCapture=collapsed && WindowState==FormWindowState.Normal;
         Log("Capture requested: "+selectedSource.Name);
         WindowState=FormWindowState.Minimized; Next("capture",350+(int)delay.Value*1000);
     }
