@@ -285,9 +285,18 @@ class ScreenshotChat : Form {
     bool restoreBarAfterCapture;
     Size expandedSize;
 
+    const string AppTitle = "Screenshot to Chat";
+
+    void UpdateWindowAppearance() {
+        bool compact = collapsed || WindowState == FormWindowState.Minimized;
+        Text = compact ? " " : AppTitle;
+        Opacity = compact ? 0.70 : 1.0;
+    }
+
     void SetCollapsed(bool compact) {
         if (collapsed == compact) return;
         collapsed = compact;
+        UpdateWindowAppearance();
         if (compact) {
             expandedSize = Size;
             settingsPanel.Hide();
@@ -322,7 +331,7 @@ class ScreenshotChat : Form {
     void Status(string text) { status.Text=text; Log(text); }
     Label Label(string text,int x,int y,int w,int h) { var l=new Label {Text=text}; l.SetBounds(x,y,w,h); settingsPanel.Controls.Add(l); return l; }
     ScreenshotChat(string mode,string host) {
-        Text="Screenshot to Chat"; ClientSize=new Size(560,704); Font=new Font("Segoe UI",10);
+        Text=AppTitle; ClientSize=new Size(560,704); Font=new Font("Segoe UI",10);
         FormBorderStyle=FormBorderStyle.FixedDialog; MaximizeBox=false; StartPosition=FormStartPosition.CenterScreen;
         Controls.Add(settingsPanel);
         Label("Capture a monitor or window. The pointer stays stationary.",20,18,410,28);
@@ -386,6 +395,7 @@ class ScreenshotChat : Form {
         tray.Icon=SystemIcons.Application;tray.Text="Screenshot to Chat - stopped";tray.ContextMenuStrip=menu;tray.Visible=true;
         tray.DoubleClick+=(s,e)=> ShowControls();
         timer.Interval=25; timer.Tick+=(s,e)=>Tick();
+        Resize += (s, e) => UpdateWindowAppearance();
         Shown+=(s,e)=> { if(IsSender || IsReceiver)return; Status(hotkey?"Ready. Select the chat message box once, then use Ctrl+Shift+S.":"Ctrl+Shift+S is unavailable. Close conflicting apps or use the button."); };
         foregroundWatch.Interval=100;
         foregroundWatch.Tick+=(s,e)=> {
